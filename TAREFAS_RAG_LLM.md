@@ -1,8 +1,8 @@
-# Tarefas da frente RAG + LLM (branch `rag-llm`)
+# Tarefas da frente RAG + LLM (branch `feat/rag-llm`)
 
 > **Para a ferramenta de IA (Claude Code, Copilot, Cursor etc.) e para quem pegou esta frente.**
 > Leia este arquivo inteiro antes de mexer no código. Ele descreve o contexto, o que pode e o que não pode ser alterado, as tarefas em ordem de prioridade e como verificar cada uma.
-> Trabalhe **só na branch `rag-llm`**. Nunca faça commit ou push direto na `main`: tudo entra por pull request revisado.
+> Trabalhe **só na branch `feat/rag-llm`**. Nunca faça commit ou push direto na `main`: tudo entra por pull request revisado.
 
 Projeto: assistente de compliance em português (Hacklab Glina 2026, Desafio 7, THJK Team). Cenário 100% fictício. O repositório irmão `compliance-ptbr-web` é o front; ele lê o contrato da API em `contracts/openapi.yaml`.
 
@@ -169,4 +169,4 @@ Arquivos `reports/*.local.json` não sobem para o git.
 1. Marque o item com `[x]` neste arquivo.
 2. Rode a verificação da seção 4 (testes, lint e, se mudou schema, o contrato).
 3. Faça um commit pequeno, por exemplo `feat(llm): trata 429 do groq com nova tentativa`.
-4. Ao fechar a frente, abra o PR `rag-llm -> main` com o resultado da mini-avaliação (numerador/denominador) no texto.
+4. Ao fechar a frente, abra o PR `feat/rag-llm -> main` com o resultado da mini-avaliação (numerador/denominador) no texto.
