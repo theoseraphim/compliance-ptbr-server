@@ -3,7 +3,7 @@
 # O web copia este arquivo com `npm run sync:contract`.
 openapi: 3.1.0
 info:
-  title: Compliance que fala português (server)
+  title: THJK Compliance (server)
   description: API do assistente de compliance da Estrutura Horizonte, cenário 100% FICTÍCIO do Hacklab Glina 2026 (Desafio
     7). Responde só com base nos documentos oficiais do cenário, sempre com a fonte; na dúvida, encaminha para um humano.
   license:
@@ -73,6 +73,54 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErroModelo'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+  /api/v1/chat/stream:
+    post:
+      tags:
+      - chat
+      summary: Perguntar ao assistente com streaming de observabilidade (SSE)
+      description: 'Mesma pipeline e mesmo corpo do /api/v1/chat, mas em Server-Sent Events: mostra ao vivo as etapas (spans),
+        os logs de decisão e as métricas da resposta, e termina com o evento `resposta` (ou `erro`) e o evento `fim`.'
+      operationId: chat_stream_api_v1_chat_stream_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PerguntaRequest'
+        required: true
+      responses:
+        '200':
+          description: 'Eventos SSE: spans, logs e métricas da pipeline e, por fim, a resposta'
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: "Fluxo `text/event-stream`. Cada evento é `event: <tipo>` + `data: <json>` + linha em branco.\n\
+                  \n- `inicio`: {\"trace_id\", \"data_referencia\"} (primeiro evento)\n- `span`: {\"id\", \"pai\", \"nome\"\
+                  , \"rotulo\", \"fase\": \"inicio\"|\"fim\", \"t_ms\", \"duracao_ms\", \"status\": \"ok\"|\"erro\"|null,\n\
+                  \  \"atributos\"} (cada etapa gera um par inicio/fim; `pai` monta a árvore)\n- `log`: {\"t_ms\", \"nivel\"\
+                  : \"debug\"|\"info\"|\"aviso\"|\"erro\", \"mensagem\", \"span_id\"}\n- `metrica`: {\"nome\", \"valor\",\
+                  \ \"unidade\": \"ms\"|\"tokens\"|\"count\"|\"score\"}\n- `resposta`: o mesmo JSON de RespostaChat do /api/v1/chat\
+                  \ (com `atendimento_id` se encaminhar para humano)\n- `erro`: {\"status\", \"detail\"}; 503 \"modelo indisponível\"\
+                  \ (o web mostra uma abstenção amigável), 500 ou 504\n- `fim`: {\"trace_id\", \"latencia_ms\"} (último evento)\n\
+                  \nNunca traz prompt de sistema, texto dos trechos, IP ou segredos; mensagens de log são mascaradas."
+        '403':
+          description: Endereço bloqueado temporariamente por varredura ou força bruta
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Erro'
+        '429':
+          description: Limite de requisições excedido (10/min e 60/h por IP)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErroLimite'
         '422':
           description: Validation Error
           content:
