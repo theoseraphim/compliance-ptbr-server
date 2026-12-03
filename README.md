@@ -250,6 +250,15 @@ Toda resposta que encaminha para um humano (abstenção ou conflito) abre um ate
 
 Todo texto é mascarado antes de gravar. Tokens errados contam como força bruta no detector de abuso.
 
+## Streaming com observabilidade
+
+`POST /api/v1/chat/stream` recebe o mesmo corpo do `/api/v1/chat` (e tem o mesmo limite de requisições), mas responde em `text/event-stream` (SSE) e mostra ao vivo o que a pipeline está fazendo: `inicio` (trace_id e data de referência), `span` (cada etapa abre e fecha, com duração e atributos: guardrail de entrada, recuperação, escopo, conflito, evidência, geração com o LLM, guardrail de saída, montagem), `log` (decisões, como bloqueio por prompt injection ou abstenção), `metrica` (latência, tokens, trechos, citações, tentativas, score de injeção, cobertura), `resposta` (o mesmo JSON do `/chat`) ou `erro` (503 se o modelo cair) e `fim`. Nenhum evento traz prompt de sistema, texto dos trechos, IP ou segredo. O formato completo está em `contracts/openapi.yaml` e o código em `app/observability/tracing.py`.
+
+```bash
+curl -N -X POST localhost:8000/api/v1/chat/stream -H "Content-Type: application/json" \
+  -d '{"pergunta":"Posso solicitar resgate com 20 dias?","data_referencia":"2026-12-02"}'
+```
+
 ## Hospedagem
 
 - **Server:** Railway (recomendado no estudo do time: não dorme e faz o build do `Dockerfile` na nuvem, sem precisar de Docker na sua máquina). Plano B: Render. Vercel não é indicado para o server: as funções serverless não mantêm o SQLite, o limite de requisições nem o detector de abuso entre chamadas.
