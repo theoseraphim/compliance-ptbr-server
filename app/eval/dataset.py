@@ -40,6 +40,12 @@ class FonteRef(BaseModel):
         return f"{self.doc_id}@{self.versao}#{self.item}"
 
 
+class AvisoEsperado(BaseModel):
+    tipo: Literal["versao_futura", "versao_anterior"]
+    referencia: FonteRef
+    deve_conter: list[str] = []
+
+
 class PerguntaAvaliacao(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -58,6 +64,7 @@ class PerguntaAvaliacao(BaseModel):
     deve_conter: list[str] = []
     nao_deve_conter: list[str] = []
     fontes_adicionais: list[FonteRef] = []
+    avisos_esperados: list[AvisoEsperado] = []
 
     @property
     def fonte(self) -> FonteRef | None:

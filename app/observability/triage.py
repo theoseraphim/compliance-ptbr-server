@@ -1,6 +1,6 @@
 """Triagem por IA: eventos de segurança -> AlertaIncidente legível; fallback determinístico por regras.
 
-O provedor recebe contagens e a janela de tempo. Campos livres dos registros ficam de fora.
+O provedor escolhe um tipo de evento observado para destacar. A aplicação escreve os fatos do alerta.
 """
 
 from __future__ import annotations
@@ -10,9 +10,9 @@ import logging
 import re
 import uuid
 from collections import Counter
-from datetime import datetime
+from datetime import UTC, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict
 
 from app.llm.base import LLMProvider, Mensagem
 from app.schemas import AlertaIncidente, EventoSeguranca
@@ -29,12 +29,16 @@ ROTULOS = {
 }
 
 
-class Narrativa(BaseModel):
-    titulo: str = Field(min_length=1, max_length=140)
-    resumo: str = Field(min_length=1, max_length=700)
+class Destaque(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tipo: str
 
 
 ROTAS_CONHECIDAS = {"/api/v1/chat", "/api/v1/admin/eventos", "/api/v1/admin/triagem", "/health"}
+
+
+def _instante(ts: datetime) -> datetime:
+    return ts.astimezone(UTC) if ts.tzinfo is not None else ts
 
 
 def agregar_eventos(eventos: list[EventoSeguranca]) -> dict:
@@ -51,8 +55,8 @@ def agregar_eventos(eventos: list[EventoSeguranca]) -> dict:
         "por_rota": dict(
             Counter(e.rota if e.rota in ROTAS_CONHECIDAS else "outras" for e in eventos).most_common(5)
         ),
-        "inicio": min(e.ts for e in eventos),
-        "fim": max(e.ts for e in eventos),
+        "inicio": min((e.ts for e in eventos), key=_instante),
+        "fim": max((e.ts for e in eventos), key=_instante),
     }
 
 
@@ -79,11 +83,18 @@ def alerta_por_regras(eventos: list[EventoSeguranca], simulado: bool, agora: dat
         titulo = "Nenhum evento de segurança no período"
         resumo = "Não houve eventos de segurança na janela analisada. Nenhuma ação é necessária."
     else:
+        intervalo = _instante(fim) - _instante(inicio)
+        segundos = str(intervalo.days * 86400 + intervalo.seconds)
+        if intervalo.microseconds:
+            segundos += f",{intervalo.microseconds:06d}".rstrip("0")
+        fim_local = fim.astimezone(inicio.tzinfo) if inicio.tzinfo is not None else fim
+        janela = f"{inicio.isoformat(sep=' ')} a {fim_local.isoformat(sep=' ')}"
         principais = ", ".join(f"{n} {ROTULOS.get(t, t)}" for t, n in list(por_tipo.items())[:3])
         titulo = "Atividade suspeita: " + ", ".join(list(por_tipo)[:2]).replace("_", " ")
         resumo = (
-            f"Foram registrados {ag['total']} eventos de segurança entre {inicio:%H:%M} e {fim:%H:%M}: {principais}. "
-            f"O endereço mais ativo (ip_hash {ip_principal}) concentrou {ag['por_ip'].get(ip_principal, 0)} eventos. "
+            f"Janela dos eventos: {janela} ({segundos} s). "
+            f"Eventos de segurança registrados: {ag['total']} ({principais}). "
+            f"O endereço mais ativo (ip_hash {ip_principal}) concentrou {ag['por_ip'][ip_principal]} eventos."
         )
     return AlertaIncidente(
         id="a-" + uuid.uuid4().hex[:8],
@@ -93,7 +104,7 @@ def alerta_por_regras(eventos: list[EventoSeguranca], simulado: bool, agora: dat
         resumo=resumo,
         o_que_aconteceu=[f"{n} {ROTULOS.get(t, t)}" for t, n in por_tipo.items()],
         onde_olhar=[
-            f"tabela eventos_seguranca, ip_hash {ip_principal}, entre {inicio:%H:%M} e {fim:%H:%M}",
+            f"tabela eventos_seguranca, ip_hash {ip_principal}, de {janela}",
             f"rota {rota_principal}",
             "log de respostas com status bloqueada_seguranca",
         ]
@@ -117,8 +128,7 @@ def alerta_por_regras(eventos: list[EventoSeguranca], simulado: bool, agora: dat
 def triar(
     eventos: list[EventoSeguranca], llm: LLMProvider | None, simulado: bool, agora: datetime | None = None
 ) -> AlertaIncidente:
-    """Agrega por tipo, ip_hash, rota e janela; envia só o agregado ao LLM (nunca segredos ou o prompt);
-    valida AlertaIncidente; se o LLM falhar, usa template determinístico (gerado_por='regras')."""
+    """O modelo escolhe o destaque entre os eventos registrados. Uma falha conserva o alerta por regras."""
     agora = agora or datetime.now().astimezone()
     alerta = alerta_por_regras(eventos, simulado, agora)
     if not eventos or llm is None or llm.nome == "fake":
@@ -126,22 +136,27 @@ def triar(
     dados = {
         "eventos": dict(Counter(e.tipo for e in eventos)),
         "status_http": dict(Counter(e.status_http for e in eventos)),
-        "inicio": alerta.periodo_inicio.isoformat(),
-        "fim": alerta.periodo_fim.isoformat(),
         "severidade": alerta.severidade,
         "simulado": simulado,
     }
     try:
         resposta = llm.gerar_json(
-            sistema="Explique o incidente em português para a equipe. Use apenas as contagens e a janela fornecidas. Não deduza identidade, invasão ou eficácia das defesas.",
+            sistema=(
+                "Escolha o tipo de evento que a equipe deve conferir primeiro. "
+                "Responda com um único objeto JSON contendo somente o campo tipo, "
+                'por exemplo {"tipo":"rate_limit"} se rate_limit estiver presente. '
+                "O valor deve ser uma chave do objeto eventos recebido."
+            ),
             mensagens=[Mensagem(papel="user", conteudo=json.dumps(dados))],
-            schema=Narrativa,
-            max_tokens=450,
+            schema=Destaque,
+            max_tokens=80,
             temperatura=0,
             timeout_s=8,
         )
-        if not resposta.erro and isinstance(resposta.saida, Narrativa):
-            return alerta.model_copy(update={**resposta.saida.model_dump(), "gerado_por": "llm"})
+        if not resposta.erro and isinstance(resposta.saida, Destaque):
+            tipo = resposta.saida.tipo
+            if tipo in dados["eventos"]:
+                return alerta.model_copy(update={"titulo": f"Destaque: {ROTULOS[tipo]}", "gerado_por": "llm"})
     except Exception:
         # Exceções de SDKs podem conter o corpo da requisição ou credenciais.
         logging.getLogger(__name__).warning("triagem_llm_indisponivel")

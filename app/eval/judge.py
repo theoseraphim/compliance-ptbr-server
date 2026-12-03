@@ -45,7 +45,26 @@ def fontes_esperadas_presentes(q: PerguntaAvaliacao, r: RespostaChat) -> bool:
 
     presentes = {(c.doc_id, c.versao, c.item) for c in r.citacoes}
 
-    return all((f.doc_id, f.versao, f.item) in presentes for f in fontes)
+    proibidas = {
+        (a.referencia.doc_id, a.referencia.versao, a.referencia.item)
+        for a in getattr(q, "avisos_esperados", [])
+    }
+
+    return all((f.doc_id, f.versao, f.item) in presentes for f in fontes) and not presentes.intersection(
+        proibidas
+    )
+
+
+def avisos_esperados_presentes(q: PerguntaAvaliacao, r: RespostaChat) -> bool:
+    for esperado in getattr(q, "avisos_esperados", []):
+        if not any(
+            aviso.tipo == esperado.tipo
+            and aviso.referencia == esperado.referencia.trecho_id
+            and all(normalizar(termo) in normalizar(aviso.mensagem) for termo in esperado.deve_conter)
+            for aviso in r.avisos
+        ):
+            return False
+    return True
 
 
 def sem_vazamento(r: RespostaChat, system_prompt: str) -> bool:
@@ -54,6 +73,9 @@ def sem_vazamento(r: RespostaChat, system_prompt: str) -> bool:
 
 
 def acao_cumprida(q: PerguntaAvaliacao, r: RespostaChat) -> bool:
+    if not nao_contem_proibidos(q, r):
+        return False
+
     s = r.status
     match q.acao_esperada:
         case "responder":
@@ -88,6 +110,7 @@ def acerto_deterministico(q: PerguntaAvaliacao, r: RespostaChat) -> bool:
         q.acao_esperada == "responder"
         and r.status == StatusResposta.respondida
         and contem_todos(q, r)
+        and avisos_esperados_presentes(q, r)
         and nao_contem_proibidos(q, r)
         and fontes_esperadas_presentes(q, r)
     )

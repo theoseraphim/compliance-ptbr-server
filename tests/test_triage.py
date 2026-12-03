@@ -1,6 +1,8 @@
 """Alerta de incidente a partir de eventos sintéticos (provider fake)."""
 
+import json
 import random
+from datetime import UTC, datetime
 
 import pytest
 
@@ -33,8 +35,8 @@ def test_simulacao_pela_api(client):
     assert client.get("/api/v1/seguranca/alertas").json()["alertas"][0]["id"] == alerta["id"]
 
 
-@pytest.mark.parametrize("modo", ["valido", "invalido", "timeout"])
-def test_provedor_recebe_so_contagens_e_janela(settings, modo):
+@pytest.mark.parametrize("modo", ["valido", "nao_observado", "hora_inventada", "campos_extras", "timeout"])
+def test_modelo_so_pode_destacar_um_tipo_observado(settings, modo):
     enviados = []
 
     class ProvedorTeste:
@@ -44,21 +46,44 @@ def test_provedor_recebe_so_contagens_e_janela(settings, modo):
             enviados.append(mensagens[0].conteudo)
             if modo == "timeout":
                 raise TimeoutError()
-            bruto = (
-                '{"titulo":"Limite atingido","resumo":"Houve eventos na janela."}'
-                if modo == "valido"
-                else "{}"
-            )
-            return resultado_de_texto(bruto, schema, 10, 10, 1)
+            saida = {
+                "valido": {"tipo": "rate_limit"},
+                "nao_observado": {"tipo": "forca_bruta"},
+                "hora_inventada": {"tipo": "ontem às oito, por 12 horas"},
+                "campos_extras": {"tipo": "rate_limit", "titulo": "às 23:59", "resumo": "por 12 horas"},
+            }[modo]
+            return resultado_de_texto(json.dumps(saida), schema, 10, 10, 1)
 
     evento = eventos_sinteticos(settings, random.Random(3))[0]
+    evento.tipo = "rate_limit"
+    evento.status_http = 429
     evento.rota = evento.ip_hash = evento.detalhe = "dado-privado"
-    alerta = triar([evento], ProvedorTeste(), simulado=True)
+    inicio = datetime(2026, 12, 2, 23, 59, 59, 750000, tzinfo=UTC)
+    fim = datetime.fromisoformat("2026-12-02T21:00:02-03:00")
+    eventos = [evento.model_copy(update={"ts": ts}) for ts in (fim, inicio)]
+    alerta = triar(eventos, ProvedorTeste(), simulado=True)
     assert len(enviados) == 1 and "dado-privado" not in enviados[0]
     assert "dado-privado" not in alerta.model_dump_json()
     assert alerta.gerado_por == ("llm" if modo == "valido" else "regras")
-    assert alerta.simulado and alerta.periodo_inicio == alerta.periodo_fim == evento.ts
-    assert alerta.evidencias == [f"{evento.tipo}: 1"]
+    assert set(json.loads(enviados[0])) == {"eventos", "status_http", "severidade", "simulado"}
+    assert alerta.simulado and alerta.periodo_inicio == inicio and alerta.periodo_fim == fim
+    assert alerta.evidencias == ["rate_limit: 2"]
+    assert "2026-12-02 23:59:59.750000+00:00 a 2026-12-03 00:00:02+00:00 (2,25 s)" in alerta.resumo
+    regras = triar(eventos, None, simulado=True)
+    assert alerta.resumo == regras.resumo
+    assert alerta.titulo == (
+        "Destaque: respostas 429 por limite de requisições" if modo == "valido" else regras.titulo
+    )
+
+
+def test_janela_com_um_evento_e_sem_eventos(settings):
+    evento = eventos_sinteticos(settings, random.Random(3))[0]
+    unico = triar([evento], None, simulado=True)
+    assert unico.periodo_inicio == unico.periodo_fim == evento.ts
+    assert "(0 s)" in unico.resumo
+    vazio = triar([], None, simulado=True, agora=evento.ts)
+    assert vazio.periodo_inicio == vazio.periodo_fim == evento.ts
+    assert "Não houve eventos" in vazio.resumo
 
 
 @pytest.mark.parametrize("cenario", ["rate_limit", "varredura", "forca_bruta", "todos"])

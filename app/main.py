@@ -61,7 +61,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app = FastAPI(
-        title="Compliance que fala português (server)",
+        title="THJK Compliance (server)",
         version=settings.app_version,
         description=DESCRICAO,
         docs_url="/docs" if settings.expor_docs else None,
