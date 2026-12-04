@@ -103,7 +103,9 @@ class Retriever:
         base = self.base(cenario)
         visao = visao_na_data(base.trechos, data_ref)
         brutos = base.indice.buscar(pergunta, visao.ids_vigentes, k)
-        recuperados = [Recuperado(t, s, cobertura(pergunta, texto_indexado(t))) for t, s in brutos]
+        recuperados = [
+            Recuperado(t, s, cobertura(pergunta, f"{t.meta.titulo}. {texto_indexado(t)}")) for t, s in brutos
+        ]
         melhor = max((r.cobertura for r in recuperados), default=0.0)
         limiar = self.settings.evidencia_min_score
 
