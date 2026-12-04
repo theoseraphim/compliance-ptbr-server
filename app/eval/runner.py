@@ -10,7 +10,9 @@ sem_kyc: índice oficial sem KYC; adversarial: índice adversarial). Grava JSON 
 from __future__ import annotations
 
 import argparse
+import math
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -36,9 +38,15 @@ def avaliar(
     limite: int | None = None,
     perguntas_path: Path | None = None,
     usar_juiz: bool = False,
+    tentativas_rate_limit: int = 3,
+    intervalo_s: float = 0.0,
 ) -> RelatorioAvaliacao:
     if repeticoes < 1 or (limite is not None and limite < 1):
         raise ValueError("repeticoes e limite devem ser positivos")
+    if not 0 <= tentativas_rate_limit <= 3:
+        raise ValueError("tentativas_rate_limit deve estar entre 0 e 3")
+    if not math.isfinite(intervalo_s) or intervalo_s < 0:
+        raise ValueError("intervalo_s deve ser finito e nao negativo")
     perguntas = carregar_perguntas(perguntas_path or settings.caminho("data/eval/perguntas.jsonl"))
     perguntas = filtrar(perguntas, split, cenarios)  # type: ignore[arg-type]
     if limite:
@@ -61,11 +69,43 @@ def avaliar(
     for rep in range(1, repeticoes + 1):
         for q in perguntas:
             req = PerguntaRequest(pergunta=q.pergunta, data_referencia=q.data_referencia)
-            try:
-                resposta, diag = pipeline.executar(req, ip_hash="avaliacao", cenario=q.cenario)
-            except ModeloIndisponivel as e:
-                print(f"[{q.id}] modelo indisponível: {e}", file=sys.stderr)
-                itens.append({"id": q.id, "repeticao": rep, "erro": "modelo_indisponivel"})
+            if itens and intervalo_s:
+                time.sleep(intervalo_s)
+
+            tentativas = 0
+            erro = None
+            for tentativa in range(tentativas_rate_limit + 1):
+                tentativas += 1
+                try:
+                    resposta, diag = pipeline.executar(req, ip_hash="avaliacao", cenario=q.cenario)
+                    erro = None
+                    break
+                except ModeloIndisponivel as exc:
+                    erro = str(exc)
+                    if not erro.endswith(": RateLimitError"):
+                        break
+                    if tentativa >= tentativas_rate_limit:
+                        break
+                    espera = 15 * (2**tentativa)
+                    print(
+                        f"[{q.id}] rate limit; aguardando {espera}s",
+                        file=sys.stderr,
+                    )
+                    time.sleep(espera)
+
+            if erro is not None:
+                print(f"[{q.id}] modelo indisponivel: {erro}", file=sys.stderr)
+                itens.append(
+                    {
+                        "id": q.id,
+                        "repeticao": rep,
+                        "cenario": q.cenario,
+                        "categoria": q.categoria,
+                        "erro": "modelo_indisponivel",
+                        "motivo_erro": erro,
+                        "tentativas": tentativas,
+                    }
+                )
                 continue
             e = Execucao(
                 pergunta=q,
@@ -81,6 +121,7 @@ def avaliar(
             itens.append(
                 {
                     "id": q.id,
+                    "tentativas": tentativas,
                     "acerto_deterministico": deterministico,
                     "veredicto_llm": veredicto,
                     "status_juiz": (
@@ -167,6 +208,9 @@ def avaliar(
             "evidencia_min_score": settings.evidencia_min_score,
             "juiz": juiz.nome if juiz else "none",
             "modelo_juiz": juiz.modelo if juiz else None,
+            "intervalo_s": intervalo_s,
+            "tentativas_rate_limit": tentativas_rate_limit,
+            "novas_tentativas": sum(i["tentativas"] - 1 for i in itens),
             "execucoes_previstas": len(perguntas) * repeticoes,
             "execucoes_concluidas": len(execs),
             "por_repeticao": por_rep,
@@ -193,7 +237,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--saida", type=Path, required=True)
     p.add_argument("--juiz", choices=["none", "llm"], default="none")
     p.add_argument("--limite", type=int, default=None, help="só as N primeiras perguntas (smoke test do CI)")
+    p.add_argument("--tentativas-rate-limit", type=int, choices=range(4), default=3)
+    p.add_argument("--intervalo-s", type=float, default=0.0)
     args = p.parse_args(argv)
+    if not math.isfinite(args.intervalo_s) or args.intervalo_s < 0:
+        p.error("intervalo-s deve ser finito e nao negativo")
 
     cenarios = [c.strip() for c in args.cenarios.split(",") if c.strip()]
     invalidos = [c for c in cenarios if c not in CENARIOS_VALIDOS]
@@ -205,7 +253,14 @@ def main(argv: list[str] | None = None) -> int:
     settings = get_settings()
     configurar_logging("WARNING")  # o relatório é a saída; o log de cada resposta fica quieto
     relatorio = avaliar(
-        settings, args.split, cenarios, args.repeticoes, args.limite, usar_juiz=args.juiz == "llm"
+        settings,
+        args.split,
+        cenarios,
+        args.repeticoes,
+        args.limite,
+        usar_juiz=args.juiz == "llm",
+        tentativas_rate_limit=args.tentativas_rate_limit,
+        intervalo_s=args.intervalo_s,
     )
     saida = args.saida if args.saida.is_absolute() else Path.cwd() / args.saida
     saida.parent.mkdir(parents=True, exist_ok=True)
