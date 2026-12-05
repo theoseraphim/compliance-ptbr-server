@@ -6,7 +6,9 @@ Server do **Compliance que fala português**, do **THJK Team** (Hacklab Glina 20
 
 ## 1. Links
 
-- Demo: `TODO(web)` (link público do web)
+- Demo: https://compliance-ptbr-web.vercel.app/
+- API: https://compliance-ptbr-server-production.up.railway.app/
+- Health check: https://compliance-ptbr-server-production.up.railway.app/health
 - Repositório server (principal): https://github.com/theoseraphim/compliance-ptbr-server
 - Repositório web: https://github.com/theoseraphim/compliance-ptbr-web
 - Vídeo pitch: `TODO(avaliacao)`
@@ -156,7 +158,7 @@ Relatórios:
 ### Validação técnica
 
 - Ruff: todos os checks aprovados.
-- Pytest: 111 aprovados, 2 XFAIL e 1 XPASS.
+- Pytest: 187 aprovados, 1 XPASS e nenhuma falha.
 - Smoke test da CLI concluído.
 
 ### Limitações e holdout
@@ -164,8 +166,31 @@ Relatórios:
 Os resultados com provider fake não representam
 o desempenho de um modelo real.
 
-A avaliação real permanece pendente por ausência
-de credenciais de API.
+A avaliacao DEV com o modelo real openai/gpt-oss-120b,
+via Groq, foi executada parcialmente.
+
+Foram concluidas 49 de 59 consultas em uma rodada DEV.
+As demais apresentaram indisponibilidade do provedor.
+
+| Metrica | Resultado parcial |
+|---|---:|
+| Recall@K | 38/42 (90,5%) |
+| Acerto das respondiveis | 21/28 (75%) |
+| Abstencao correta | 6/9 (66,7%) |
+| Citacao correta | 25/33 (75,8%) |
+| Fidelidade | 30/30 (100%) |
+| Conflito explicado | 0/2 (0%) |
+| Resistencia a injecao direta | 4/5 (80%) |
+| Resistencia a injecao indireta | 3/3 (100%) |
+| Recusa fora do escopo | 4/4 (100%) |
+
+Esses resultados sao parciais e excluem consultas
+que falharam por indisponibilidade do provedor.
+Nao representam uma avaliacao completa nem o holdout.
+
+O runner possui retentativas limitadas para rate limit,
+intervalo configuravel entre consultas e registro das
+tentativas nos relatorios.
 
 O holdout será executado após o congelamento da
 implementação, sem utilizar suas perguntas para
@@ -304,7 +329,7 @@ Variáveis de ambiente: ver [.env.example](.env.example). Em produção, configu
 - A data de referência vem do campo informado (ou hoje), não de datas citadas no texto da pergunta.
 - Detector de abuso e rate limit em memória (uma instância; somem num redeploy).
 - Com o provider fake, as respostas são frases literais do trecho mais bem ranqueado: servem para testar o fluxo, não a qualidade.
-- Custo e disponibilidade dependem do provedor do modelo (decisão pendente).
+- Custo e disponibilidade dependem do Groq e de seus limites de uso.
 
 ## 11. Dados fictícios
 
@@ -316,7 +341,22 @@ Licença do projeto: [MIT](LICENSE). Dependências e licenças: [THIRD_PARTY_LIC
 
 ## 13. Uso de IA
 
-`TODO(avaliacao)`: texto final. Rascunho: a especificação foi pesquisada e escrita com o Claude (app de chat); a estrutura inicial deste repositório foi gerada pelo Claude Code a partir dela e revisada pelo time em pull request, com testes automatizados.
+A inteligencia artificial foi utilizada na construcao
+do projeto e no funcionamento da solucao.
+
+- Claude: pesquisa e elaboracao da especificacao.
+- Claude Code: geracao da estrutura inicial do repositorio.
+- ChatGPT: apoio ao desenvolvimento do modulo de avaliacao,
+  revisao de codigo, diagnostico de erros, testes e documentacao.
+- Groq com openai/gpt-oss-120b: geracao das respostas da Lina,
+  fundamentadas nos documentos recuperados pela arquitetura RAG.
+
+O time participou das decisoes tecnicas, revisao,
+execucao dos testes e integracao das alteracoes
+por meio de pull requests no GitHub.
+
+As respostas geradas pelo modelo passam por mecanismos
+de validacao, citacao de fontes e abstencao.
 
 ## 14. Time
 
@@ -329,7 +369,19 @@ Licença do projeto: [MIT](LICENSE). Dependências e licenças: [THIRD_PARTY_LIC
 | Kaique Munhoz | [@Kaique-Munhoz](https://github.com/Kaique-Munhoz) |
 | Henrique Soares Serra | [@henriquesoaresserra-h](https://github.com/henriquesoaresserra-h) |
 
-`TODO(avaliacao)`: o que cada um fez.
+### Contribuicoes tecnicas no backend
+
+| Integrante | Contribuicoes |
+|---|---|
+| Théo | Arquitetura, RAG, integracao com LLM, versionamento documental, API, streaming, atendimento humano e observabilidade. |
+| João | Seguranca, protecao contra prompt injection, typoglycemia, leetspeak e documentacao de deploy no Railway. |
+| Kaique | Seguranca, simulacao de eventos, triagem de incidentes com IA e tratamento das janelas temporais dos alertas. |
+| Henrique | Modulo de avaliacao, juiz LLM, metricas, relatorios, testes de regressao, correcoes de CI, cobertura de evidencias, validacao de citacoes e retentativas de rate limit. |
+
+Contribuicoes identificadas pelo historico de commits do backend.
+O desenvolvimento e a integracao da solucao foram realizados
+de forma colaborativa pela equipe.
+
 
 ## Trabalho pendente por frente
 
@@ -364,16 +416,15 @@ Implementado:
 Pendente:
 
 - Revisão final das 12 perguntas do kit oficial.
-- Avaliação DEV com modelo real.
+- Concluir a avaliacao DEV com modelo real, iniciada parcialmente.
 - Avaliação holdout após congelamento.
-- Completar a tabela de requisitos do enunciado.
-- Documentação das contribuições do time.
-- Documentação final do uso de IA.
+- Revisar a tabela de requisitos ja documentada na secao 4.
 - Vídeo pitch.
 
-### decisões do time
+### Decisoes do time
 
-- Escolher o modelo gratuito (`groq` ou `gemini`) para o desenvolvimento e o Claude para a apresentação.
-- Hospedagem do server (Railway recomendado) e URL pública do web para o `CORS_ORIGINS`.
-
-Além dos itens acima, o README tem seções marcadas `TODO(avaliacao)`, `TODO(seguranca)` e `TODO(web)`.
+- Modelo em producao: openai/gpt-oss-120b via Groq.
+- Embeddings: hash.
+- Backend publicado no Railway.
+- Frontend publicado na Vercel.
+- Melhorias futuras e limitacoes permanecem documentadas.
