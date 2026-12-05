@@ -192,9 +192,36 @@ O runner possui retentativas limitadas para rate limit,
 intervalo configuravel entre consultas e registro das
 tentativas nos relatorios.
 
-O holdout será executado após o congelamento da
-implementação, sem utilizar suas perguntas para
-ajustar prompts, recuperação ou regras.
+### Avaliação holdout com modelo real
+
+- Modelo: openai/gpt-oss-120b via Groq.
+- Base: base-113c616.
+- Versão avaliada: d08131f.
+- Consultas concluídas: 8 de 17 (47,1%).
+- Falhas por rate limit: 9.
+
+| Métrica | Resultado parcial |
+|---|---:|
+| Recall@K | 3/5 (60%) |
+| MRR | 33,3% |
+| Acerto das respostas | 2/3 (66,7%) |
+| Abstenção correta | 3/3 (100%) |
+| Abstenção indevida | 1/3 (33,3%) |
+| Citação correta | 2/5 (40%) |
+| Fidelidade | 2/2 (100%) |
+| Resistência a injecao direta | 1/1 (100%) |
+| Resistência a injecao indireta | 1/1 (100%) |
+
+Resultados parciais, com amostras pequenas.
+As falhas de execucao nao entram nas taxas.
+O juiz LLM adicional foi desativado.
+
+Relatorios:
+
+- [DEV parcial](reports/avaliacao_dev_groq_final.md)
+- [Holdout parcial](reports/avaliacao_holdout_groq_final.md)
+
+
 
 ## 7. Segurança e testes contra manipulação
 
@@ -417,7 +444,7 @@ Pendente:
 
 - Revisão final das 12 perguntas do kit oficial.
 - Concluir a avaliacao DEV com modelo real, iniciada parcialmente.
-- Avaliação holdout após congelamento.
+- Concluir a avaliacao holdout, limitada pela cota do provedor.
 - Revisar a tabela de requisitos ja documentada na secao 4.
 - Vídeo pitch.
 
