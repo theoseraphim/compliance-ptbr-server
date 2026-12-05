@@ -11,7 +11,7 @@ Server do **Compliance que fala português**, do **THJK Team** (Hacklab Glina 20
 - Health check: https://compliance-ptbr-server-production.up.railway.app/health
 - Repositório server (principal): https://github.com/theoseraphim/compliance-ptbr-server
 - Repositório web: https://github.com/theoseraphim/compliance-ptbr-web
-- Vídeo pitch: em finalização pela equipe.
+- Vídeo pitch: [Assista à apresentação do THJK Compliance](https://www.youtube.com/watch?v=c6KSmL_wxSQ)
 - [Avaliação DEV parcial](reports/avaliacao_dev_groq_final.md)
 - [Avaliação holdout parcial](reports/avaliacao_holdout_groq_final.md)
 
@@ -444,7 +444,6 @@ Pendente:
 - Concluir a avaliação DEV com modelo real, iniciada parcialmente.
 - Concluir a avaliação holdout, limitada pela cota do provedor.
 - Revisar a tabela de requisitos ja documentada na secao 4.
-- Vídeo pitch.
 
 ### Decisões do time
 
